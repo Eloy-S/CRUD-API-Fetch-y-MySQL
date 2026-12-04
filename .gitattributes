@@ -1,0 +1,9 @@
+# Por defecto, todos los archivos utilizan LF
+* text=auto eol=lf
+
+# Archivos binarios
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.pdf binary
+*.zip binary
