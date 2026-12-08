@@ -19,17 +19,18 @@ class Producto
     public function __construct($datos = [])
     {
         $this->db       = DB::getInstancia();
-        $this->id       = isset($datos['id']) ? trim($datos['id']) : null;
-        $this->codigo   = isset($datos['codigo']) ? trim($datos['codigo']) : '';
-        $this->producto = isset($datos['producto']) ? trim($datos['producto']) : '';
-        $this->precio   = isset($datos['precio']) ? trim($datos['precio']) : '';
-        $this->cantidad = isset($datos['cantidad']) ? trim($datos['cantidad']) : '';
+        $this->id       = isset($datos['id']) ? trim((string)$datos['id']) : null;
+        $this->codigo   = isset($datos['codigo']) ? trim((string)$datos['codigo']) : '';
+        $this->producto = isset($datos['producto']) ? trim((string)$datos['producto']) : '';
+        $this->precio   = isset($datos['precio']) ? trim((string)$datos['precio']) : '';
+        $this->cantidad = isset($datos['cantidad']) ? trim((string)$datos['cantidad']) : '';
     }
 
     /**
      * Valida los campos obligatorios.
      * $esNuevo = true  -> cantidad mínima 1 (regla de negocio para registrar)
      * $esNuevo = false -> cantidad mínima 0 (al modificar puede estar agotado)
+     * Devuelve un arreglo asociativo campo => mensaje (vacío si todo está bien).
      */
     public function validar($esNuevo = true)
     {
@@ -37,17 +38,17 @@ class Producto
 
         if ($this->codigo === '') {
             $errores['codigo'] = 'El código es obligatorio.';
-        } elseif (strlen($this->codigo) > 20) {
+        } elseif (mb_strlen($this->codigo) > 20) {
             $errores['codigo'] = 'El código no puede pasar de 20 caracteres.';
         }
 
         if ($this->producto === '') {
             $errores['producto'] = 'El nombre del producto es obligatorio.';
-        } elseif (strlen($this->producto) > 100) {
+        } elseif (mb_strlen($this->producto) > 100) {
             $errores['producto'] = 'El producto no puede pasar de 100 caracteres.';
         }
 
-        if ($this->precio === '' || !is_numeric($this->precio) || $this->precio <= 0) {
+        if ($this->precio === '' || !is_numeric($this->precio) || (float)$this->precio <= 0) {
             $errores['precio'] = 'El precio debe ser un número mayor que 0.';
         }
 
@@ -60,12 +61,17 @@ class Producto
             $errores['id'] = 'Debe seleccionar un producto válido para modificar.';
         }
 
-        // Código único
+        // Código único (al modificar se excluye el propio registro)
         if (!isset($errores['codigo'])) {
-            $sql = 'SELECT id FROM productos WHERE codigo = :codigo' . ($esNuevo ? '' : ' AND id <> :id');
+            $sql    = 'SELECT id FROM productos WHERE codigo = :codigo' . ($esNuevo ? '' : ' AND id <> :id');
             $params = ['codigo' => $this->codigo];
-            if (!$esNuevo) { $params['id'] = (int)$this->id; }
-            if ($this->db->query($sql, $params)) {
+            if (!$esNuevo && !isset($errores['id'])) {
+                $params['id'] = (int)$this->id;
+            } elseif (!$esNuevo) {
+                // id inválido: ya hay error en 'id', se evita consultar con un parámetro faltante
+                return $errores;
+            }
+            if (count($this->db->query($sql, $params)) > 0) {
                 $errores['codigo'] = 'Ya existe un producto con ese código.';
             }
         }
@@ -73,6 +79,7 @@ class Producto
         return $errores;
     }
 
+    /** Datos listos para la BD (tipos correctos) */
     private function datos()
     {
         return [
@@ -83,24 +90,35 @@ class Producto
         ];
     }
 
+    /** INSERT. Devuelve el id nuevo. */
     public function guardar()
     {
         return $this->db->insertSeguro($this->tabla, $this->datos());
     }
 
+    /** UPDATE. Lanza excepción si el id no existe. */
     public function editar()
     {
-        return $this->db->updateSeguro($this->tabla, $this->datos(), (int)$this->id);
+        $filas = $this->db->updateSeguro($this->tabla, $this->datos(), (int)$this->id);
+        if ($filas === 0) {
+            throw new Exception('El producto que intenta modificar no existe.');
+        }
+        return $filas;
     }
 
+    /** DELETE. Devuelve las filas eliminadas. */
     public function eliminar($id)
     {
         return $this->db->deleteSeguro($this->tabla, (int)$id);
     }
 
     /** Busca por código o nombre (texto parcial) */
-    public function buscar($texto)
+    public function buscar($texto = '')
     {
+        $texto = trim((string)$texto);
+        if ($texto === '') {
+            return $this->listar();
+        }
         return $this->db->query(
             'SELECT * FROM productos WHERE codigo LIKE :t1 OR producto LIKE :t2 ORDER BY id DESC',
             ['t1' => "%$texto%", 't2' => "%$texto%"]

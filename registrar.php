@@ -76,11 +76,15 @@ try {
             $respuesta['errors']  = ['Accion' => 'Debe enviar Guardar, Modificar, Buscar, Listar o Eliminar.'];
     }
 } catch (PDOException $e) {
+    // El detalle técnico se guarda en el log del servidor, NO se envía al cliente
+    error_log('[registrar.php] PDOException: ' . $e->getMessage());
+    $respuesta['success'] = false;
     $respuesta['message'] = 'Error de base de datos. Verifique la conexión y que exista productosdb.';
-    $respuesta['errors']  = ['bd' => $e->getMessage()];
-} catch (Exception $e) {
-    $respuesta['message'] = $e->getMessage();
+} catch (Throwable $e) {
+    // Exception y Error (por ejemplo, un TypeError) también salen como JSON limpio
+    error_log('[registrar.php] ' . $e->getMessage());
+    $respuesta['success'] = false;
+    $respuesta['message'] = $e instanceof Exception ? $e->getMessage() : 'Error interno del servidor.';
 }
 
 echo json_encode($respuesta, JSON_UNESCAPED_UNICODE);
-?>
